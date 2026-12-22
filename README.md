@@ -48,3 +48,12 @@ In order to work on the project, the flake provides a dev shell, which can be in
 nix develop
 ```
 
+
+## Building the thesis
+
+With a JDK installed (tested with Java 25), run the Maven wrapper from the paper directory.
+
+```bash
+cd paper
+./mvnw
+```
