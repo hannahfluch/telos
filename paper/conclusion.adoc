@@ -1,4 +1,4 @@
-And with that, the foundation is in place for anyone interested in taking their first steps into operating-system development.
+And with that, the foundation is in place for anyone interested in taking their first steps into operating-system development! :)
 From here, the project could be extended in several directions:
 
 * *GDT and IDT:* install a kernel-owned Global Descriptor Table and Interrupt Descriptor Table, add exception handlers, and configure hardware interrupts before enabling them.

@@ -39,9 +39,10 @@ The kernel has no firmware or operating-system runtime to target, so `x86_64-unk
 The linker uses its default memory layout and `_start` as the entry point; no custom linker script is needed.
 
 The workspace also rebuilds `core`, `alloc`, and the compiler built-ins through `.cargo/config.toml`.
-This currently requires a nightly compiler with the Rust sources installed.
 
-Inside `nix develop`, the equivalent direct Cargo commands are:
+`core` makes a bare-metal language features available, `alloc` lets our loader access heap-allocation APIs with heap access made possible through UEFI boot services before they are exited. Lastly, the compiler builtins expose a low-level API to architecture specific features of the Rust programming language.
+
+This currently requires a nightly compiler with the Rust sources installed, which can be done automatically by running `nix develop` and executing the equivalent `Cargo` commands:
 
 [source,sh]
 ----

@@ -2,8 +2,8 @@
 
 With the image layout in place, the loader can begin as a minimal UEFI application.
 Like the kernel, it uses `\#![no_std]`, because Rust's standard library assumes services supplied by a host operating system.
-Unlike the kernel, however, it can still call services supplied by the firmware.
-`\#![no_main]` disables Rust's usual startup path, and the `uefi` crate's `#[entry]` macro generates the entry wrapper required by UEFI:
+Unlike the kernel, however, it can still call services supplied by the firmware. Rust has a pretty handy crate enabling abstractions for UEFI applications.
+`#![no_main]` disables Rust's usual startup path, and the https://docs.rs/uefi/latest/uefi/[uefi] crate's `#[entry]` macro generates the entry wrapper required by UEFI:
 
 [source,rust]
 ----
@@ -23,7 +23,7 @@ fn main() -> Status {
 
 This is already a bootable loader: reaching the loop proves that the firmware found the file and entered Rust code.
 The crate enables the `global_allocator`, `alloc`, and `panic_handler` features of `uefi`.
-Consequently, collections such as `Vec` are available while UEFI boot services remain active; neither the allocator nor other boot services may be used after `ExitBootServices`.
+Consequently, heap-based collections such as `Vec` are available while UEFI boot services remain active; neither the allocator nor other boot services may be used after `ExitBootServices`.
 
 === Building a Diagnostic Path
 
@@ -96,12 +96,12 @@ pub(crate) fn initialize_framebuffer() -> Result<RawFrameBuffer> {
 ----
 
 After this handoff, `framebuf` handles the low-level graphics operations.
-Their internals are beyond this short introduction; the OSDev Wiki provides further material on https://wiki.osdev.org/GOP[GOP], https://wiki.osdev.org/Drawing_In_a_Linear_Framebuffer[framebuffer drawing], and https://wiki.osdev.org/PC_Screen_Font[PC Screen Fonts].
+Unforunately, it's internals are beyond the scope of this short introduction. For reference, the OSDev Wiki provides further material on https://wiki.osdev.org/GOP[GOP], https://wiki.osdev.org/Drawing_In_a_Linear_Framebuffer[framebuffer drawing], and https://wiki.osdev.org/PC_Screen_Font[PC Screen Fonts].
 
 === PSF and Early Text Output
 
-Text output also requires glyph shapes, which PC Screen Font (PSF) stores as a header followed by fixed-size bitmaps.
-PSF1 uses a small header and 8-pixel-wide glyphs; PSF2 records each dimension explicitly, and their magic values distinguish the versions.
+Text output also requires glyph shapes, which https://en.wikipedia.org/wiki/PC_Screen_Font[PC Screen Font (PSF)] stores as a header followed by fixed-size bitmaps.
+PSF1 uses a small header and 8-pixel-wide glyphs whereas PSF2 records each dimension explicitly. The magic values in the header distinguish the versions.
 
 Each glyph is a bitmap: for an 8×16 font, its 16 bytes describe the rows from top to bottom, with one byte per row.
 Within a row, the most significant bit represents the leftmost pixel; `1` selects the foreground color and `0` the background color.
@@ -179,8 +179,9 @@ It does not keep them permanently reserved: after `ExitBootServices`, memory own
 
 === Putting the Pieces Together
 
-File access, GOP, and PSF parsing now give `main` everything required for early text output.
-The loader clears the framebuffer, records the range that a later page-table implementation must preserve, and registers the writer as the global logger:
+File access, GOP, and PSF parsing now give `main` everything required for early text output! :)
+
+The loader clears the framebuffer, records the range that a later page-table implementation must preserve, and registers the writer as the global logger, which can be used by the Rust runtime to document panics:
 
 [source,rust]
 ----
@@ -207,7 +208,7 @@ fn main() -> Status {
 
 === Error Handling
 
-Loader helpers return a shared `Result` whose `LoaderError` variants cover UEFI, filesystem, string-conversion, and PSF failures.
+In the process of booting a lot of things can go wrong. Loader helpers return a shared `Result` whose `LoaderError` variants cover UEFI, filesystem, string-conversion, and PSF failures.
 
 [source,rust]
 ----
@@ -227,4 +228,4 @@ pub(crate) enum LoaderError {
 ----
 
 Each `#[from]` annotation generates a conversion into `LoaderError`, allowing the `?` operator to pass errors back to the caller without hiding their cause.
-For this introduction, `main` uses `unwrap`, turning initialization failures into panics; a production loader should instead report the error through an available console and halt cleanly.
+For this introduction, `main` uses `unwrap`, turning initialization failures returned by functions like the file loading into panics; a production loader should instead report the error through an available console and halt cleanly.
