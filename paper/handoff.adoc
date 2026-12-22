@@ -1,6 +1,6 @@
-With the kernel image and stack in place, the loader still needs to pass on the resources it prepared.
-For now, this is the framebuffer writer, so the kernel can continue displaying text.
-The custom `bootinfo` crate defines the structure used for this handoff in `bootinfo/src/lib.rs`:
+To keep printing text after the handoff, the kernel can reuse the loader's framebuffer writer.
+The writer already has access to the framebuffer and the font, so the kernel can pick up where the loader left off.
+The loader passes the writer to the kernel in a small struct defined in `bootinfo/src/lib.rs`.
 
 [source,rust]
 ----
@@ -14,11 +14,11 @@ pub struct BootInfo {
 }
 ----
 
-Both the loader and kernel depend on this crate, giving them the same definition of `BootInfo`.
-Keeping it in a separate `no_std` crate lets either side use it without depending on the other's implementation.
+Both the loader and the kernel import `BootInfo` from the same `no_std` crate.
+This lets them share the definition without depending on each other.
 
-The structure also needs a place in memory that remains available after leaving the loader's stack.
-As with the kernel stack, a small helper in `loader/src/mem.rs` reserves whole UEFI pages:
+If `BootInfo` lived on the loader's stack, the kernel would have to keep that stack around just to read it.
+Instead, `allocate_bootinfo` in `loader/src/mem.rs` reserves enough whole pages to hold it.
 
 [source,rust]
 ----
@@ -34,20 +34,24 @@ pub(crate) fn allocate_bootinfo() -> Result<NonNull<BootInfo>> {
 }
 ----
 
-This returns a pointer to enough space for `BootInfo`, rounded up to whole pages.
-The storage is still uninitialized, and the kernel must keep it reserved while in use.
+`allocate_bootinfo` returns a pointer to uninitialized memory.
+The kernel must keep these pages reserved while it uses `BootInfo`.
 
-Once all resources are prepared, it is time to leave the firmware's boot environment.
-`ExitBootServices` shuts down boot services: file access, boot protocols, and UEFI memory allocation are no longer available.
-Any cleanup that needs these services must happen before this point.
-The loader continues running on its current stack, but managing the machine's resources is now the operating system's responsibility.
-The allocated pages remain in place; UEFI runtime services remain available separately.
+=== Leaving Boot Services
 
-The https://docs.rs/uefi/0.37.0/uefi/boot/fn.exit_boot_services.html[`uefi wrapper`] obtains the final memory map and supplies its key to the firmware, retrying if necessary.
-The returned memory map can be disregarded for now, since this guide does not implement physical-memory management.
-`None` selects the default memory type for the map buffer.
+After `ExitBootServices`, the loader can no longer open files, use boot service protocols, or ask UEFI to allocate pages.
+Any cleanup that relies on these services must finish before the call.
+The operating system takes over memory management, but the allocated pages stay in place and the loader keeps running on its original stack.
+UEFI runtime services remain available.
 
-In `main`, boot information is allocated before leaving boot services and is filled in afterward:
+The https://docs.rs/uefi/0.37.0/uefi/boot/fn.exit_boot_services.html[`exit_boot_services` wrapper] retrieves the current memory map and passes its key to the firmware.
+Even a single page allocation can change the map and invalidate the key.
+If the firmware rejects a stale key, the wrapper fetches a fresh copy of the map and retries.
+Passing `None` selects the default memory type for the map buffer.
+For now, the loader discards the returned map because the kernel has no physical memory manager yet.
+
+In `main`, only the allocation needs boot services.
+The loader can fill in `BootInfo` afterward.
 
 [source,rust]
 ----
@@ -62,21 +66,17 @@ unsafe {
 }
 ----
 
-The call to https://doc.rust-lang.org/core/ptr/fn.write.html[`write`] initializes `BootInfo` directly in the reserved memory without trying to drop its uninitialized contents.
-No further allocation is needed, so this can happen after boot services have ended.
-
-`Logger::take_writer()` moves the writer out of the logger and into `BootInfo`.
-The loader's logger no longer has a writer, and the boot information is ready for the kernel handoff.
+`Logger::take_writer()` removes the writer from the loader's logger so the kernel can take over text output.
+The call to https://doc.rust-lang.org/core/ptr/fn.write.html[`write`] initializes `BootInfo` in place without trying to drop a previous value from uninitialized memory.
 
 === Entering the Kernel
 
-All that remains is to switch stacks and call the loaded kernel.
-The loader and kernel must agree on a calling convention: where arguments go and what the stack looks like on entry.
-Telos uses the https://gitlab.com/x86-psABIs/x86-64-ABI[System V AMD64 ABI] (`sysv64`).
-For this call, the `BootInfo` pointer goes in `RDI`, and `RSP` must be 16-byte aligned before `call`.
-The instruction pushes an eight-byte return address, so the kernel enters with `RSP + 8` aligned to 16 bytes.
+The loader calls the kernel's entry point using the https://gitlab.com/x86-psABIs/x86-64-ABI[System V AMD64 ABI] (`sysv64`).
+Under this calling convention, the first argument, a pointer to `BootInfo`, goes in `RDI`.
+The stack pointer (`RSP`) must be 16-byte aligned immediately before `call`.
+Since `call` pushes an eight-byte return address, `RSP + 8` is a multiple of 16 on entry to the kernel.
 
-After initializing `BootInfo`, the loader finishes with this block, using `core::arch::asm`:
+The loader uses inline assembly (`core::arch::asm`) to switch stacks and call the kernel.
 
 [source,rust]
 ----
@@ -96,11 +96,14 @@ unsafe {
 }
 ----
 
-`cli` disables maskable interrupts until the kernel installs its own handlers; `cld` clears the direction flag as required by SysV.
-`mov` replaces the loader's stack pointer with the allocated stack top, and `call` enters the kernel with the expected alignment.
-The explicit `RDI` input places the argument in the correct register.
-`options(noreturn)` tells Rust that execution never continues past this block;
-In `kernel/src/main.rs`, `_start` now accepts the boot-information pointer:
+`cli` disables maskable interrupts so the kernel can set up its own interrupt handlers before enabling them again.
+`cld` clears the direction flag as required by the ABI.
+The `mov` instruction sets `RSP` to the top of the kernel stack, and `call` pushes the return address onto that stack before jumping to the entry point.
+
+The `in("rdi")` operand tells Rust where to put the `BootInfo` pointer.
+With `options(noreturn)`, the loader promises the compiler that control will never return from this block.
+
+On the kernel side, `_start` in `kernel/src/main.rs` receives the pointer as a `NonNull<BootInfo>`.
 
 [source,rust]
 ----
@@ -129,7 +132,10 @@ pub unsafe extern "sysv64" fn _start(mut boot_info: NonNull<BootInfo>) -> ! {
 }
 ----
 
-`extern "sysv64"` makes Rust generate the matching entry code; `unsafe` records the requirements the loader must satisfy.
-The kernel takes the writer from `BootInfo` and installs its own logger.
-If no writer was supplied, it simply skips logging.
-The greeting now comes from the kernel, running on its own stack, before it settles into the spin loop.
+`extern "sysv64"` tells Rust which calling convention to use for `_start`.
+The function is `unsafe` because it relies on the loader to meet the conditions listed in its safety comment.
+
+If the loader supplied a writer, `.take()` moves it out of `BootInfo`, leaving `None` in its place.
+The kernel then initializes its own logger and prints `Hello from kernel! :)` on the same framebuffer the loader used.
+By the time the greeting appears, the kernel is already running on its own stack.
+With or without a writer, the kernel ends up in the spin loop.

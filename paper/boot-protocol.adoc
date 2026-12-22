@@ -1,6 +1,6 @@
 The boot protocol is the contract between the loader and the kernel.
 It defines both the machine state at `_start` and the data that the loader passes to it.
-Keeping this contract project-specific lets Telos expose exactly the information its kernel needs without adding a dependency on an existing multiboot standard.
+Keeping this contract project-specific lets Telos expose exactly the information its kernel needs without adding a dependency on an existing https://wiki.osdev.org/Multiboot[multiboot standard].
 For now, `BootInfo` contains only an optional framebuffer writer, carrying the framebuffer and font needed for text output.
 Parsing and passing a memory map are deferred until the kernel needs to manage physical memory.
 
@@ -12,4 +12,4 @@ At a high level, the bootloader has to:
 . capture the final UEFI memory map and leave boot services; and
 . pass the boot information to `_start` using an agreed calling convention.
 
-A more advanced loader should be capable of setting up custom memory management with a virtual address space early on. While this is the common approach, as it is required for loading higher-half kernels, it is unfortuantely out of scope for this introductory paper.
+A more advanced loader should be capable of setting up custom memory management with a virtual address space early on. While this is the common approach, as it is required for loading https://wiki.osdev.org/Higher_Half_Kernel[higher-half kernels], it is unfortuantely out of scope for this introductory paper.

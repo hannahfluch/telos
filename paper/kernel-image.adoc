@@ -1,7 +1,8 @@
-The next step that the loader completes is loading the kernel ELF's code and data into memory.
-The kernel https://refspecs.linuxbase.org/elf/gabi4+/ch5.pheader.html[ELF (Executable and Linkable Format)] describes both the program's entry point and how its contents must be arranged in memory.
+The layout of `kernel.elf` on disk differs from the layout the kernel expects in memory.
+The https://refspecs.linuxbase.org/elf/gabi4+/ch5.pheader.html[ELF (Executable and Linkable Format)] program headers tell the loader where to put the kernel's code and data.
+The ELF header gives the address where execution begins.
 
-It does this using differnt kinds of headers and metadata, which are first parsed using the https://docs.rs/goblin/latest/goblin/[goblin crate] and then interpreted by the loader.
+The loader reads the file into a buffer and parses it with the https://docs.rs/goblin/latest/goblin/[goblin crate].
 
 [source,rust]
 ----
@@ -12,7 +13,7 @@ let elf = goblin::elf::Elf::parse(data)?;
 
 === Validating the Image
 
-The loader accepts only a little-endian, 64-bit x86-64 executable (`ET_EXEC`).
+The loader first checks that the file is a little-endian, 64-bit ELF executable (`ET_EXEC`) for x86-64.
 
 [source,rust]
 ----
@@ -25,8 +26,9 @@ if !elf.is_64
 }
 ----
 
-It walks the ELF program headers, processing nonempty `PT_LOAD` segments: the regions that must be present in memory when execution begins.
-These segments can contain several sections, so the loader does not need to find `.text` (which contains the code) or `.data` by name.
+A `PT_LOAD` header describes a loadable segment.
+The loader skips empty segments.
+A single segment can contain several sections, so there's no need to look up sections like `.text` or `.data` by name.
 
 [source,rust]
 ----
@@ -38,12 +40,13 @@ for pheader in &elf.program_headers {
 }
 ----
 
-For each segment, `p_offset` locates its bytes in the file, `p_filesz` gives their count, and `p_memsz` gives the required size in memory.
-`p_paddr` specifies the physical destination; `p_vaddr` specifies the address used during execution.
-The current kernel's linker output uses identical physical and virtual addresses, due to the identity-mapping explained earlier.
+Each segment occupies `p_filesz` bytes in the file, starting at `p_offset`, but may need more space in memory (`p_memsz`).
+The loader copies the segment to the physical address `p_paddr`.
+The kernel accesses it at the virtual address `p_vaddr`.
+Since the kernel starts under the identity mapping described earlier, the linker sets both addresses to the same value.
 
-Before allocating memory, the loader checks that file contents fit within the segment's memory size and that each file range lies within the input buffer.
-It uses `checked_add` for range endpoints so that overflowing addresses produce an error.
+Before reserving memory, the loader checks that `p_filesz` does not exceed `p_memsz` and that the file contains the full range of bytes.
+It uses `checked_add` to compute the end of each range so that an overflow returns an error instead of wrapping around.
 
 [source,rust]
 ----
@@ -60,8 +63,10 @@ if file_end > data.len() as u64 {
 }
 ----
 
-It also requires at least one loadable segment and an entry point inside a segment marked executable by `PF_X`.
-Parsing failures and these validation failures propagate through the shared `LoaderError` as `Goblin` and `KernelLoad` errors, respectively.
+The image must contain at least one nonempty loadable segment.
+The kernel's entry point must fall within the virtual address range of a segment marked executable (`PF_X`).
+
+The shared `LoaderError` type distinguishes parsing errors (`Goblin`) from errors found during validation (`KernelLoad`).
 
 [source,rust]
 ----
@@ -85,8 +90,9 @@ if !entry_is_executable {
 
 === Allocating and Copying Segments
 
-The lowest physical segment address and highest segment end define one allocation covering the image, including any gaps.
-The loader rounds these boundaries outward to 4 KiB pages and computes `num_pages` from the resulting length:
+During validation, the loader records the lowest physical start address and the highest end address.
+It rounds the start down and the end up to 4 KiB page boundaries.
+The resulting page count includes any gaps between segments.
 
 [source,rust]
 ----
@@ -106,13 +112,12 @@ let allocation = boot::allocate_pages(
 )?;
 ----
 
-`Address` requests the exact range specified by the image; loading fails if UEFI cannot reserve it.
-Since this is a basic intro-loader, it does not relocate the executable to another address.
-`LOADER_CODE` records the allocation's purpose in the firmware memory map.
+With `AllocateType::Address`, the loader asks UEFI to reserve all `num_pages` pages starting at `dest_start`.
+The loader cannot relocate the kernel, so loading fails if any of those pages are unavailable.
+UEFI marks the pages as `LOADER_CODE` in its memory map.
 
-After allocation, each segment's file bytes are copied to `p_paddr` and the remainder is filled up to `p_memsz` with zeroes.
-This initializes regions such as `.bss`, which reserve memory without storing all their zero bytes in the file.
-The temporary file buffer can then be dropped while the loaded image remains allocated.
+On a second pass, the loader copies each segment's `p_filesz` bytes to `p_paddr` and fills the remaining space with zeros.
+This initializes `.bss` without storing the zeros in the file.
 
 [source,rust]
 ----
@@ -129,7 +134,8 @@ dest[..size_in_file].copy_from_slice(&data[offset..offset + size_in_file]);
 dest[size_in_file..].fill(0);
 ----
 
-`Elf` is a custom struct, which returns the entry address, allocation base, and page count:
+Once the copy is complete, the loader can drop the file buffer.
+It returns an `Elf` struct containing the kernel's entry point, the base address of the allocation, and the page count.
 
 [source,rust]
 ----
@@ -140,7 +146,8 @@ Ok(Elf {
 })
 ----
 
-The call to the kernel setup function is also added to the main function:
+In `main`, the loader calls `Elf::load_kernel` and logs the entry point and page count.
+
 [source,rust]
 ----
 // ...
