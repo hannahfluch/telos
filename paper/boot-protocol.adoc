@@ -12,4 +12,4 @@ At a high level, the bootloader has to:
 . capture the final UEFI memory map and leave boot services; and
 . pass the boot information to `_start` using an agreed calling convention.
 
-A more advanced loader should be capable of setting up custom memory management with a virtual address space early on. While this is the common approach, as it is required for loading https://wiki.osdev.org/Higher_Half_Kernel[higher-half kernels], it is unfortuantely out of scope for this introductory paper.
+A more advanced loader should be capable of setting up custom memory management with a virtual address space early on. While this is the common approach, as it is required for loading https://wiki.osdev.org/Higher_Half_Kernel[higher-half kernels], it is unfortunately out of scope for this introductory paper.
