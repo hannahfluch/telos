@@ -7,7 +7,7 @@ Parsing and passing a memory map are deferred until the kernel needs to manage p
 At a high level, the bootloader has to:
 
 . discover the framebuffer and other firmware-provided resources;
-. read and validate the kernel ELF image;
+. read and validate the kernel https://shell-storm.org/formats/elf.html[ELF (Executable and Linkable Format)] image;
 . allocate kernel memory and load its segments;
 . capture the final UEFI memory map and leave boot services; and
 . pass the boot information to `_start` using an agreed calling convention.
