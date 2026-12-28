@@ -3,7 +3,7 @@
 Rust is a modern systems programming language that achieves an uncommon combination of memory safety and bare-metal performance.
 Its lack of a garbage collector, paired with powerful zero-cost abstractions, makes it a natural fit for writing correct, efficient kernel and bootloader code.
 
-This paper describes *Telos*, a custom UEFI bootloader for an x86-64 kernel.
+This paper describes https://github.com/hannahfluch/telos[*Telos*], a custom UEFI bootloader for an x86-64 kernel.
 The bootloader is responsible for preparing a well-defined execution environment and transferring control through a custom boot protocol.
 The kernel is kept as a minimal entry stub so that the loader and its interaction with the firmware remain the focus.
 
