@@ -80,7 +80,6 @@ Later, `_start` will accept a pointer to the boot information described in the n
 === Boot Image and QEMU
 
 Building the two executables is not enough: the firmware must also be able to find the loader, and the loader must be able to find its input files.
-For removable x86-64 media, UEFI looks for the fallback path `\EFI\BOOT\BOOTX64.EFI` on a FAT filesystem.
 `nix/img.nix` creates that filesystem and copies in the kernel and font:
 
 [source]
