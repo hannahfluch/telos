@@ -96,7 +96,7 @@ pub(crate) fn initialize_framebuffer() -> Result<RawFrameBuffer> {
 ----
 
 After this handoff, `framebuf` handles the low-level graphics operations.
-Unforunately, it's internals are beyond the scope of this short introduction. For reference, the OSDev Wiki provides further material on https://wiki.osdev.org/GOP[GOP], https://wiki.osdev.org/Drawing_In_a_Linear_Framebuffer[framebuffer drawing], and https://wiki.osdev.org/PC_Screen_Font[PC Screen Fonts].
+Unfortunately, it's internals are beyond the scope of this short introduction. For reference, the OSDev Wiki provides further material on https://wiki.osdev.org/GOP[GOP], https://wiki.osdev.org/Drawing_In_a_Linear_Framebuffer[framebuffer drawing], and https://wiki.osdev.org/PC_Screen_Font[PC Screen Fonts].
 
 === PSF and Early Text Output
 

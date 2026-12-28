@@ -1,11 +1,11 @@
 === Overview
 
-Rust is a modern systems programming language that achieves an uncommon combination of memory safety and bare-metal performance.
-Its lack of a garbage collector, paired with powerful zero-cost abstractions, makes it a natural fit for writing correct, efficient kernel and bootloader code.
-
-This paper describes *Telos*, a custom UEFI bootloader for an x86-64 kernel.
+This paper describes https://github.com/hannahfluch/telos[*Telos*], a custom UEFI bootloader for an x86-64 kernel.
 The bootloader is responsible for preparing a well-defined execution environment and transferring control through a custom boot protocol.
 The kernel is kept as a minimal entry stub so that the loader and its interaction with the firmware remain the focus.
+
+Rust is a modern systems programming language that achieves an uncommon combination of memory safety and bare-metal performance.
+Its lack of a garbage collector, paired with powerful zero-cost abstractions, makes it a natural fit for writing correct, efficient kernel and bootloader code.
 
 === Motivation
 
@@ -17,15 +17,19 @@ https://github.com/nereusfoundation/nereus-os[Nereus OS], the most recent of tho
 === State at Loader Entry
 
 The Unified Extensible Firmware Interface (UEFI) defines the environment between platform firmware and an operating-system loader.
-For removable x86-64 media, the firmware can load the PE32+ application at `\EFI\BOOT\BOOTX64.EFI` from the EFI System Partition and call its entry point.
-Devices and firmware functions are exposed through handles and protocols.
+The firmware looks for a bootloader at `\EFI\BOOT\BOOTX64.EFI` on the EFI System Partition.
+The bootloader is stored in the https://shell-storm.org/formats/pe.html[PE32+] format, the 64-bit variant of the Portable Executable (PE) file format commonly used for Windows executables (.exe) and dynamic-link libraries (.dll).
 
-Unlike a legacy BIOS bootloader, an x86-64 UEFI application does not begin in 16-bit real mode.
+Once the bootloader is loaded into memory, the firmware calls its entry point, passing an image handle and a pointer to the UEFI System Table. Handles act as opaque identifiers for resources, while protocols define the functionality available through them. The System Table provides access to the firmware services needed to discover and use both.
+
+Most of the (very) low-level details are abstracted away by the Rust crates used throughout this project, as will be shown in later chapters.
+
+Unlike a legacy BIOS bootloader, an x86-64 UEFI application does not begin in https://wiki.osdev.org/Real_Mode[16-bit real mode].
 The firmware has already initialized the platform, entered x86-64 long mode, and enabled paging with an identity-mapped address space.
 The Rust loader can therefore begin as ordinary 64-bit code already in https://en.wikipedia.org/wiki/Long_mode[long mode].
 The existing mappings also mean that pointers returned by UEFI are immediately usable, but they remain part of a firmware-controlled environment.
 
-Long mode differentiates between a physical and a virtual address space. The process of paging allows each virtual address space to arrange physical frames of memory differently.
+Long mode differentiates between a physical and a virtual address space. The process of https://wiki.osdev.org/Paging[paging] allows each virtual address space to arrange physical frames of memory differently.
 
 The page tables in the following figure make the same physical memory appear in different orders to processes A and B; they may also leave pages unmapped.
 
@@ -34,33 +38,9 @@ image::assets/virtual_memory.png[Virtual address spaces mapped through page tabl
 
 At UEFI entry the relevant mapping is simpler: an _identity mapping_ maps each virtual address to the numerically identical physical address. There are no complex structures like processes or security distinctions, so an identity mapping leads to a flat direct-access address space.
 
-The two halves of the following table therefore describe the same underlying bytes, not two copies of them.
-Reading virtual address `01x`, for example, accesses physical address `01x`.
+UEFI distinguishes between boot services and runtime services. Boot services provide functionality such as memory allocation, file access, and device discovery. To assume control over the system's resources, the bootloader must successfully call `ExitBootServices`. Runtime services remain available afterwards, providing functionality such as timekeeping, accessing firmware variables, and resetting the machine.
 
-.Identity-mapped physical and virtual memory
-[%unbreakable,cols="2,1,1,1,1,2,1,1,1,1",options="header",width="100%"]
-|===
-5+^|Physical Memory
-5+^|Loader Virtual Memory
-
-|Address |0 |1 |2 |3
-|Address |0 |1 |2 |3
-
-|`00x` |H |E |L |L
-|`00x` |H |E |L |L
-
-|`01x` |O |  |W |O
-|`01x` |O |  |W |O
-
-|`02x` |R |L |D |!
-|`02x` |R |L |D |!
-
-|`03x` |; |- |) |
-|`03x` |; |- |) |
-|===
-
-UEFI boot services (including protocol discovery, file access, and page allocation) remain available until `ExitBootServices` succeeds.
-Any replacement page tables must preserve access to the loader's active code, stack, data, and required firmware buffers until that transition is complete.
+Until then, the bootloader still relies on the execution environment established by the firmware. Should it choose to replace the existing page tables before exiting boot services, it must ensure that its active code, stack, data, and required firmware buffers remain accessible.
 
 UEFI keeps track of physical memory ranges and their uses in a https://uefi.org/specs/UEFI/2.10_A/07_Services_Boot_Services.html#memory-allocation-services[memory map], illustrated schematically below; the actual addresses and sizes depend on the machine.
 

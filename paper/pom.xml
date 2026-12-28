@@ -89,6 +89,7 @@
                             <doctype>book</doctype>
                             <backend>pdf</backend>
                             <outputDirectory>${asciidoctorOutDirectory}/pdf</outputDirectory>
+                            <outputFile>SY2627.5EHIF.Fluch.writing_a_bootloader_in_Rust.pdf</outputFile>
                             <attributes>
                                 <icons>font</icons>
                                 <pagenums/>
